@@ -23,6 +23,8 @@ export interface RawGleifRecord {
     };
     registration?: {
       status?: string;
+      nextRenewalDate?: string;
+      lastUpdateDate?: string;
     };
   };
 }
@@ -49,6 +51,8 @@ export function parseGleifRecord(
     postalCode: addr?.postalCode ?? null,
     entityStatus: entity?.status ?? null,
     registrationStatus: raw.attributes?.registration?.status ?? null,
+    nextRenewalDate: raw.attributes?.registration?.nextRenewalDate ?? null,
+    lastUpdateDate: raw.attributes?.registration?.lastUpdateDate ?? null,
     legalFormId: entity?.legalForm?.id ?? null,
     category: entity?.category ?? null,
     ...(parents?.directParent !== undefined ? { directParent: parents.directParent } : {}),
@@ -74,6 +78,27 @@ export interface RawEuVatResponse {
   valid?: boolean;
   name?: string;
   address?: string;
+  /** Present on VIES service-error payloads (HTTP 200, actionSucceed=false). */
+  actionSucceed?: boolean;
+  errorWrappers?: Array<{ error?: string; message?: string }>;
+  /** Legacy/alternate error field, e.g. "MS_UNAVAILABLE". */
+  userError?: string;
+}
+
+/**
+ * Returns the VIES service error code when the response is NOT a validity answer
+ * (member state busy/unavailable, timeout, malformed payload), otherwise null.
+ * A genuine answer always carries a boolean `valid` and no error markers.
+ */
+export function getViesServiceError(raw: RawEuVatResponse): string | null {
+  const wrapped = raw.errorWrappers?.find((w) => w?.error)?.error;
+  if (wrapped) return wrapped;
+  if (raw.actionSucceed === false) return 'UNKNOWN_ERROR';
+  if (raw.userError && raw.userError !== 'VALID' && raw.userError !== 'INVALID') {
+    return raw.userError;
+  }
+  if (typeof raw.valid !== 'boolean') return 'INVALID_RESPONSE';
+  return null;
 }
 
 function cleanViesField(value: string | undefined): string | null {
@@ -92,6 +117,23 @@ export function parseEuVatResponse(
 ): EuVatResult {
   const countryCode = raw.countryCode ?? fallback.countryCode;
   const vatNumber = raw.vatNumber ?? fallback.vatNumber;
+  const viesError = getViesServiceError(raw);
+
+  if (viesError) {
+    // VIES did not answer: never report the number as invalid.
+    return {
+      recordType: 'eu_vat',
+      recordId: `vat:${countryCode}${vatNumber}`,
+      countryCode,
+      vatNumber,
+      valid: null,
+      viesStatus: 'unavailable',
+      viesError,
+      name: null,
+      address: null,
+      requestDate: null,
+    };
+  }
 
   return {
     recordType: 'eu_vat',
@@ -99,9 +141,31 @@ export function parseEuVatResponse(
     countryCode,
     vatNumber,
     valid: raw.valid === true,
+    viesStatus: 'ok',
+    viesError: null,
     name: cleanViesField(raw.name),
     address: cleanViesField(raw.address),
     requestDate: raw.requestDate ?? null,
+  };
+}
+
+/**
+ * Record for a value that is not shaped like an EU VAT number: VIES is not called, the number is
+ * neither valid nor invalid (valid null), and the record is not billed.
+ */
+export function invalidVatFormatRecord(raw: string): EuVatResult {
+  const input = raw.trim();
+  return {
+    recordType: 'eu_vat',
+    recordId: `vat:${input}`,
+    countryCode: null,
+    vatNumber: input,
+    valid: null,
+    viesStatus: 'invalid_format',
+    viesError: 'INVALID_FORMAT',
+    name: null,
+    address: null,
+    requestDate: null,
   };
 }
 

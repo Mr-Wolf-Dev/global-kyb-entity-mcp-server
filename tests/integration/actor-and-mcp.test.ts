@@ -97,13 +97,20 @@ describe('Global KYB Actor & Streamable HTTP MCP Server', () => {
 
     expect(results).toHaveLength(3);
     expect(pushed).toHaveLength(3);
-    expect(charges).toEqual([{ eventName: 'entity-checked', count: 3 }]);
+    expect(charges.reduce((n, c) => n + c.count, 0)).toBe(3);
+    expect(charges.every((c) => c.eventName === 'entity-checked')).toBe(true);
   });
 
-  it('serves /mcp/.well-known/glama.json and all 3 KYB MCP tools', async () => {
+  it('serves /mcp/.well-known/glama.json and all 4 KYB MCP tools', async () => {
     charges.length = 0;
+    delete process.env.GLAMA_CLAIM_TOKEN;
+    const glamaMissing = await fetch(`${baseUrl}/mcp/.well-known/glama.json`);
+    expect(glamaMissing.status).toBe(404);
+    process.env.GLAMA_CLAIM_TOKEN = 'glama_claim_test';
     const glamaRes = await fetch(`${baseUrl}/mcp/.well-known/glama.json`);
+    delete process.env.GLAMA_CLAIM_TOKEN;
     expect(glamaRes.status).toBe(200);
+    expect(await glamaRes.json()).toMatchObject({ claim: 'glama_claim_test' });
 
     const client = new Client({ name: 'test-client', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
@@ -114,6 +121,7 @@ describe('Global KYB Actor & Streamable HTTP MCP Server', () => {
       'search_gleif_entities',
       'verify_eu_vat',
       'search_fr_companies',
+      'screen_sanctions',
     ]);
 
     const gleifRes = await client.callTool({
@@ -121,7 +129,8 @@ describe('Global KYB Actor & Streamable HTTP MCP Server', () => {
       arguments: { lei: 'LEI-EXACT' },
     });
     expect(
-      JSON.parse((gleifRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '{}').count,
+      JSON.parse((gleifRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '{}')
+        .count,
     ).toBe(1);
 
     const vatRes = await client.callTool({
@@ -129,8 +138,8 @@ describe('Global KYB Actor & Streamable HTTP MCP Server', () => {
       arguments: { vatNumbers: ['IE6388047V'] },
     });
     expect(
-      JSON.parse((vatRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '{}').results[0]
-        ?.valid,
+      JSON.parse((vatRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '{}')
+        .results[0]?.valid,
     ).toBe(true);
 
     const frRes = await client.callTool({
@@ -148,5 +157,133 @@ describe('Global KYB Actor & Streamable HTTP MCP Server', () => {
     ]);
 
     await transport.close();
+  });
+
+  it('does not charge VAT checks that ended unavailable (batch and MCP)', async () => {
+    const busySource: KybSource = {
+      ...fakeSource,
+      async checkEuVat() {
+        return { actionSucceed: false, errorWrappers: [{ error: 'MS_UNAVAILABLE' }] };
+      },
+    };
+
+    const batchCharges: Array<{ eventName: KybBillingEvent; count: number }> = [];
+    const batchBilling: BillingMeter<KybBillingEvent> = {
+      async charge(eventName, count = 1) {
+        batchCharges.push({ eventName, count });
+      },
+    };
+    const pushed: Array<Record<string, unknown>> = [];
+    const results = await runKybExtraction(
+      { vatNumbers: ['IE6388047V'] },
+      {
+        source: busySource,
+        billing: batchBilling,
+        pushData: async (items) => {
+          pushed.push(...(items as unknown as Array<Record<string, unknown>>));
+        },
+      },
+    );
+    expect(results[0]).toMatchObject({
+      valid: null,
+      viesStatus: 'unavailable',
+      viesError: 'MS_UNAVAILABLE',
+    });
+    expect(pushed).toHaveLength(1);
+    expect(batchCharges).toEqual([]);
+
+    const mcpCharges: Array<{ eventName: KybBillingEvent; count: number }> = [];
+    const mcpServer = createKybMcpHttpServer({
+      source: busySource,
+      billing: {
+        async charge(eventName, count = 1) {
+          mcpCharges.push({ eventName, count });
+        },
+      },
+    });
+    await new Promise<void>((resolve) => mcpServer.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}`;
+    const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`));
+    const client = new Client({ name: 'vies-test', version: '1.0.0' });
+    await client.connect(transport);
+    const res = await client.callTool({
+      name: 'verify_eu_vat',
+      arguments: { vatNumbers: ['IE6388047V'] },
+    });
+    const body = JSON.parse((res.content as Array<{ text: string }>)[0]?.text ?? '{}');
+    expect(body.results[0]).toMatchObject({ valid: null, viesStatus: 'unavailable' });
+    expect(body.unavailableCount).toBe(1);
+    expect(mcpCharges).toEqual([]);
+    await transport.close();
+    await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
+  });
+});
+
+describe('runKybExtraction progressive output', () => {
+  it('pushes and charges each VAT record as soon as it is checked', async () => {
+    const events: string[] = [];
+    const source: KybSource = {
+      ...fakeSource,
+      async checkEuVat(countryCode, vatNumber) {
+        events.push(`check:${vatNumber}`);
+        if (vatNumber === '222') {
+          return { actionSucceed: false, errorWrappers: [{ error: 'MS_UNAVAILABLE' }] };
+        }
+        return { countryCode, vatNumber, valid: true, name: 'X', address: 'Y' };
+      },
+    };
+    const billing: BillingMeter<KybBillingEvent> = {
+      async charge(eventName, count = 1) {
+        events.push(`charge:${eventName}:${count}`);
+      },
+    };
+    const results = await runKybExtraction(
+      { vatNumbers: ['FR111', 'FR222', 'FR333'] },
+      {
+        source,
+        billing,
+        pushData: async (items) => {
+          events.push(`push:${items.length}`);
+        },
+      },
+    );
+    expect(results).toHaveLength(3);
+    expect(events).toEqual([
+      'check:111',
+      'push:1',
+      'charge:entity-checked:1',
+      'check:222',
+      'push:1',
+      'check:333',
+      'push:1',
+      'charge:entity-checked:1',
+    ]);
+  });
+
+  it('keeps already pushed records when a later check throws', async () => {
+    const pushed: number[] = [];
+    const source: KybSource = {
+      ...fakeSource,
+      async checkEuVat(countryCode, vatNumber) {
+        if (vatNumber === '222') throw new Error('boom');
+        return { countryCode, vatNumber, valid: true, name: 'X', address: 'Y' };
+      },
+    };
+    const results = await runKybExtraction(
+      { vatNumbers: ['FR111', 'FR222'] },
+      {
+        source,
+        billing: { async charge() {} },
+        pushData: async (items) => {
+          pushed.push(items.length);
+        },
+      },
+    );
+    expect(pushed).toEqual([1, 1]);
+    expect(results[1]).toMatchObject({
+      recordType: 'eu_vat',
+      valid: null,
+      viesStatus: 'unavailable',
+    });
   });
 });

@@ -1,8 +1,8 @@
 {
   "actorSpecification": 1,
   "name": "global-kyb-entity-mcp-server",
-  "title": "Global KYB Entity, LEI & EU VAT Registry + MCP",
-  "description": "Keyless HTTP-only Apify Actor & Standby MCP Server for global KYB due diligence: GLEIF LEI corporate ownership trees, real-time EU Commission VIES VAT validation, and French SIRENE registry.",
+  "title": "EU VAT Validator (VIES) & GLEIF LEI Lookup — Bulk KYB + MCP",
+  "description": "Bulk EU VAT number validation (VIES), GLEIF LEI lookup with parent/ownership tree and French SIREN/SIRET registry in one KYB record. Keyless HTTP-only Actor + Standby MCP Server.",
   "version": "0.1",
   "usesStandbyMode": true,
   "input": "./input_schema.json",

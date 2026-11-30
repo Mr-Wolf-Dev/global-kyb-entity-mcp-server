@@ -4,32 +4,457 @@
     "$schema": "http://json-schema.org/draft-07/schema#",
     "type": "object",
     "properties": {
-      "recordType": { "type": "string", "description": "Record type: gleif_entity, eu_vat, or french_company." },
-      "recordId": { "type": "string", "description": "Canonical record identifier." },
-      "legalName": { "type": ["string", "null"], "description": "Registered legal name." },
-      "name": { "type": ["string", "null"], "description": "Registered VAT trader name." },
-      "lei": { "type": ["string", "null"], "description": "20-character GLEIF LEI." },
-      "country": { "type": ["string", "null"], "description": "2-letter country code." },
-      "valid": { "type": ["boolean", "null"], "description": "EU VIES VAT validity." },
-      "siren": { "type": ["string", "null"], "description": "French SIREN number." }
+      "recordType": {
+        "type": "string",
+        "description": "Record type: gleif_entity, eu_vat, french_company, sanctions_screen (one per screened name, identifier or resolved entity; billed as sanctions-screen), lookup_error (a step that could not run or failed; never billed), or monitor_change (monitor mode: one detected change on a watched entity; not billed by itself)."
+      },
+      "recordId": {
+        "type": "string",
+        "description": "Canonical record identifier."
+      },
+      "legalName": {
+        "type": ["string", "null"],
+        "description": "Registered legal name."
+      },
+      "name": {
+        "type": ["string", "null"],
+        "description": "Registered VAT trader name."
+      },
+      "lei": {
+        "type": ["string", "null"],
+        "description": "20-character GLEIF LEI."
+      },
+      "country": {
+        "type": ["string", "null"],
+        "description": "2-letter country code."
+      },
+      "valid": {
+        "type": ["boolean", "null"],
+        "description": "EU VIES VAT validity. true/false only when VIES answered; null when the VIES service was unavailable or the input was not shaped like a VAT number (see viesStatus). Never treat null as invalid."
+      },
+      "viesStatus": {
+        "type": ["string", "null"],
+        "enum": ["ok", "unavailable", "invalid_format", null],
+        "description": "eu_vat records only: ok = VIES answered with a validity result; unavailable = VIES/member-state service error persisted after retries (not billed); invalid_format = the input is not 2 letters + 2-20 letters/digits, VIES was not called (not billed)."
+      },
+      "viesError": {
+        "type": ["string", "null"],
+        "description": "Error code when viesStatus is not ok: INVALID_FORMAT for malformed input, otherwise the VIES code (e.g. MS_MAX_CONCURRENT_REQ, MS_UNAVAILABLE, TIMEOUT, HTTP_503, NETWORK_ERROR)."
+      },
+      "siren": {
+        "type": ["string", "null"],
+        "description": "French SIREN number."
+      },
+      "countryCode": {
+        "type": ["string", "null"],
+        "description": "eu_vat: 2-letter VAT country prefix (null when viesStatus is invalid_format)."
+      },
+      "vatNumber": {
+        "type": ["string", "null"],
+        "description": "eu_vat: VAT number without country prefix (the raw trimmed input when viesStatus is invalid_format)."
+      },
+      "address": {
+        "type": ["string", "null"],
+        "description": "eu_vat / french_company: registered address."
+      },
+      "requestDate": {
+        "type": ["string", "null"],
+        "description": "eu_vat: timestamp of the VIES check."
+      },
+      "city": {
+        "type": ["string", "null"],
+        "description": "gleif_entity / french_company: city of the legal address or head office."
+      },
+      "addressLines": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "gleif_entity: legal address lines."
+      },
+      "postalCode": {
+        "type": ["string", "null"],
+        "description": "gleif_entity / french_company: postal code."
+      },
+      "entityStatus": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: GLEIF entity status (e.g. ACTIVE)."
+      },
+      "registrationStatus": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: LEI registration status (e.g. ISSUED, LAPSED)."
+      },
+      "nextRenewalDate": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: date by which the LEI must be renewed, otherwise it lapses."
+      },
+      "lastUpdateDate": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: last update of the LEI record at GLEIF."
+      },
+      "legalFormId": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: ISO 20275 legal form code."
+      },
+      "category": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: GLEIF entity category."
+      },
+      "directParent": {
+        "type": ["object", "null"],
+        "description": "gleif_entity: direct parent { lei, legalName, country } (exact LEI lookup with includeParents only)."
+      },
+      "ultimateParent": {
+        "type": ["object", "null"],
+        "description": "gleif_entity: ultimate parent { lei, legalName, country } (exact LEI lookup with includeParents only)."
+      },
+      "gleifUrl": {
+        "type": ["string", "null"],
+        "description": "gleif_entity: link to the record on search.gleif.org."
+      },
+      "siretSiege": {
+        "type": ["string", "null"],
+        "description": "french_company: head-office SIRET."
+      },
+      "nafCode": {
+        "type": ["string", "null"],
+        "description": "french_company: NAF/APE activity code."
+      },
+      "legalNatureCode": {
+        "type": ["string", "null"],
+        "description": "french_company: INSEE legal nature code."
+      },
+      "employeeRange": {
+        "type": ["string", "null"],
+        "description": "french_company: INSEE headcount band."
+      },
+      "active": {
+        "type": ["boolean", "null"],
+        "description": "french_company: true when the company is administratively active."
+      },
+      "creationDate": {
+        "type": ["string", "null"],
+        "description": "french_company: creation date (YYYY-MM-DD)."
+      },
+      "directors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "french_company: directors (people and companies)."
+      },
+      "annuaireUrl": {
+        "type": ["string", "null"],
+        "description": "french_company: official annuaire-entreprises page."
+      },
+      "source": {
+        "type": ["string", "null"],
+        "enum": ["gleif", "sirene", "sanctions", "vies", null],
+        "description": "lookup_error: step that failed (gleif, sirene, sanctions, or vies in monitor mode)."
+      },
+      "input": {
+        "type": ["string", "null"],
+        "description": "lookup_error: the lei, query, screened name/identifier or resolved record id of that step."
+      },
+      "error": {
+        "type": ["string", "null"],
+        "enum": [
+          "INVALID_LEI_FORMAT",
+          "QUERY_TOO_SHORT",
+          "LOOKUP_FAILED",
+          "SANCTIONS_LISTS_UNAVAILABLE",
+          "SOURCE_UNAVAILABLE",
+          "LEI_NOT_FOUND",
+          null
+        ],
+        "description": "lookup_error: INVALID_LEI_FORMAT (lei is not 20 letters/digits), QUERY_TOO_SHORT (SIRENE needs 3+ characters), LOOKUP_FAILED (registry error after retries) or SANCTIONS_LISTS_UNAVAILABLE (no requested sanctions list could be loaded: nothing screened, not billed). Monitor mode also uses SOURCE_UNAVAILABLE (VIES did not answer: previous state kept) and LEI_NOT_FOUND (GLEIF has no such LEI)."
+      },
+      "message": {
+        "type": ["string", "null"],
+        "description": "lookup_error: human-readable explanation."
+      },
+      "screenedName": {
+        "type": ["string", "null"],
+        "description": "sanctions_screen: the name screened (null for an identifier-only screen)."
+      },
+      "screenedIdentifiers": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "sanctions_screen: identifiers screened (IMO, LEI, SIREN, VAT, registration numbers)."
+      },
+      "origin": {
+        "type": ["string", "null"],
+        "enum": ["input", "gleif", "sirene", "vies", null],
+        "description": "sanctions_screen: where the screened entity comes from: the input or a record resolved in this run."
+      },
+      "originRecordId": {
+        "type": ["string", "null"],
+        "description": "sanctions_screen: recordId of the resolved record that was screened (null for input names)."
+      },
+      "matchCount": {
+        "type": ["integer", "null"],
+        "description": "sanctions_screen: number of potential matches (0 = no match found in the lists screened, NOT 'clear')."
+      },
+      "matches": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "sanctions_screen: potential matches { list, listEntryId, entityName, entityType, matchedName, matchedIdentifier, score (0-1), matchType (exact_name, token_set, fuzzy, identifier), programmes, listedOn, listLastUpdated }."
+      },
+      "listsScreened": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "sanctions_screen: lists actually screened { list, lastUpdated (publication date stated by the list), entityCount, fetchedAt, fromCache }."
+      },
+      "listsUnavailable": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "sanctions_screen / lookup_error: requested lists that could not be loaded { list, error }."
+      },
+      "complete": {
+        "type": ["boolean", "null"],
+        "description": "sanctions_screen: false when at least one requested list could not be loaded."
+      },
+      "summary": {
+        "type": ["string", "null"],
+        "description": "sanctions_screen: e.g. 'No match found in OFAC SDN List (as of 2026-11-23), ...' or '2 potential matches in ...'. monitor_change: one sentence describing the change."
+      },
+      "disclaimer": {
+        "type": ["string", "null"],
+        "description": "sanctions_screen: not legal advice nor a complete compliance screening."
+      },
+      "watchlistId": {
+        "type": ["string", "null"],
+        "description": "Monitor mode: the watchlist this record belongs to (key of its state in the global-kyb-monitor-state key-value store)."
+      },
+      "monitorStatus": {
+        "type": ["string", "null"],
+        "enum": ["baseline", "unchanged", "unavailable", "invalid", null],
+        "description": "Monitor mode, on entity and error records: baseline (first check of this entity, full record), unchanged (only with emitUnchanged), unavailable (source did not answer: previous state kept, not charged), invalid (malformed VAT or LEI, LEI not found)."
+      },
+      "entityKey": {
+        "type": ["string", "null"],
+        "description": "monitor_change / monitor lookup_error: the watched entity, as its recordId: vat:<CC><number>, lei:<LEI> or sanctions:<origin>:<label>."
+      },
+      "checkType": {
+        "type": ["string", "null"],
+        "enum": ["vat", "lei", "sanctions", null],
+        "description": "monitor_change: which check detected the change."
+      },
+      "change": {
+        "type": ["string", "null"],
+        "enum": [
+          "vat_invalidated",
+          "vat_revalidated",
+          "vat_name_changed",
+          "vat_address_changed",
+          "lei_lapsed",
+          "lei_status_changed",
+          "lei_renewal_due",
+          "lei_renewal_date_changed",
+          "lei_name_changed",
+          "lei_address_changed",
+          "lei_parent_changed",
+          "new_sanctions_match",
+          "sanctions_match_removed",
+          null
+        ],
+        "description": "monitor_change: the kind of change."
+      },
+      "field": {
+        "type": ["string", "null"],
+        "description": "monitor_change: field that changed (valid, name, address, registrationStatus, entityStatus, legalName, nextRenewalDate, directParentLei, ultimateParentLei, match)."
+      },
+      "previous": {
+        "description": "monitor_change: value at the previous run (null for a new sanctions match or an alert on a first check)."
+      },
+      "current": {
+        "description": "monitor_change: value now (a match { list, entryId, entityName, programmes } for sanctions; null for a removed match)."
+      },
+      "detectedAt": {
+        "type": ["string", "null"],
+        "description": "monitor_change: when this run detected the change (ISO date-time)."
+      },
+      "previousCheckedAt": {
+        "type": ["string", "null"],
+        "description": "monitor_change: when the previous value was checked."
+      },
+      "sourceDate": {
+        "type": ["string", "null"],
+        "description": "monitor_change: date given by the source: VIES requestDate, GLEIF lastUpdateDate, or the publication date of the sanctions list."
+      }
     },
     "required": ["recordType", "recordId"]
   },
   "views": {
     "overview": {
       "title": "KYB Verification Overview",
+      "description": "One row per check: GLEIF entities, French companies and EU VAT results with VIES status.",
       "transformation": {
-        "fields": ["recordType", "recordId", "legalName", "name", "country", "valid"]
+        "fields": [
+          "recordType",
+          "recordId",
+          "legalName",
+          "name",
+          "country",
+          "valid",
+          "viesStatus",
+          "monitorStatus"
+        ]
       },
       "display": {
         "component": "table",
         "properties": {
-          "recordType": { "label": "Type", "format": "text" },
-          "recordId": { "label": "ID", "format": "text" },
-          "legalName": { "label": "Legal Name", "format": "text" },
-          "name": { "label": "VAT Name", "format": "text" },
-          "country": { "label": "Country", "format": "text" },
-          "valid": { "label": "VAT Valid", "format": "boolean" }
+          "recordType": {
+            "label": "Type",
+            "format": "text"
+          },
+          "recordId": {
+            "label": "ID",
+            "format": "text"
+          },
+          "legalName": {
+            "label": "Legal Name",
+            "format": "text"
+          },
+          "name": {
+            "label": "VAT Name",
+            "format": "text"
+          },
+          "country": {
+            "label": "Country",
+            "format": "text"
+          },
+          "valid": {
+            "label": "VAT Valid",
+            "format": "boolean"
+          },
+          "viesStatus": {
+            "label": "VIES Status",
+            "format": "text"
+          },
+          "monitorStatus": {
+            "label": "Monitor",
+            "format": "text"
+          }
+        }
+      }
+    },
+    "sanctions": {
+      "title": "Sanctions Screening",
+      "description": "One row per screened entity: matches, lists screened with their publication dates, and lists that could not be loaded.",
+      "transformation": {
+        "fields": [
+          "recordId",
+          "screenedName",
+          "screenedIdentifiers",
+          "matchCount",
+          "complete",
+          "summary",
+          "matches",
+          "listsUnavailable"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "recordId": {
+            "label": "ID",
+            "format": "text"
+          },
+          "screenedName": {
+            "label": "Screened Name",
+            "format": "text"
+          },
+          "screenedIdentifiers": {
+            "label": "Identifiers",
+            "format": "array"
+          },
+          "matchCount": {
+            "label": "Matches",
+            "format": "number"
+          },
+          "complete": {
+            "label": "All Lists Loaded",
+            "format": "boolean"
+          },
+          "summary": {
+            "label": "Summary",
+            "format": "text"
+          },
+          "matches": {
+            "label": "Match Details",
+            "format": "array"
+          },
+          "listsUnavailable": {
+            "label": "Lists Unavailable",
+            "format": "array"
+          }
+        }
+      }
+    },
+    "changes": {
+      "title": "Monitoring Changes",
+      "description": "Monitor mode: one row per detected change, with previous and current values. Empty when nothing changed.",
+      "transformation": {
+        "fields": [
+          "detectedAt",
+          "watchlistId",
+          "entityKey",
+          "change",
+          "field",
+          "previous",
+          "current",
+          "sourceDate",
+          "summary"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "detectedAt": {
+            "label": "Detected",
+            "format": "date"
+          },
+          "watchlistId": {
+            "label": "Watchlist",
+            "format": "text"
+          },
+          "entityKey": {
+            "label": "Entity",
+            "format": "text"
+          },
+          "change": {
+            "label": "Change",
+            "format": "text"
+          },
+          "field": {
+            "label": "Field",
+            "format": "text"
+          },
+          "previous": {
+            "label": "Previous",
+            "format": "object"
+          },
+          "current": {
+            "label": "Current",
+            "format": "object"
+          },
+          "sourceDate": {
+            "label": "Source Date",
+            "format": "text"
+          },
+          "summary": {
+            "label": "Summary",
+            "format": "text"
+          }
         }
       }
     }

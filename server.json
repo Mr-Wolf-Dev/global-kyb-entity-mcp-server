@@ -1,17 +1,25 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Mr-Wolf-Dev/global-kyb-entity-mcp-server",
-  "title": "Global KYB Entity, LEI & EU VAT Registry + MCP",
-  "description": "Keyless HTTP-only Apify Actor & Standby MCP Server for global KYB due diligence: GLEIF LEI corporate",
+  "title": "EU VAT Validator (VIES) & GLEIF LEI Lookup — Bulk KYB + MCP",
+  "description": "EU VAT (VIES), GLEIF LEI with parent tree, French SIREN/SIRET and sanctions screening for KYB",
   "repository": {
     "url": "https://github.com/Mr-Wolf-Dev/global-kyb-entity-mcp-server",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://mr-wolf-1--global-kyb-entity-mcp-server.apify.actor/mcp"
+      "url": "https://mr-wolf-1--global-kyb-entity-mcp-server.apify.actor/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Required: 'Bearer <your Apify API token>' (Apify Standby rejects requests without it). Create one at https://console.apify.com/settings/integrations. Runs and Pay-Per-Event charges use your Apify account.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
     }
   ]
 }

@@ -8,6 +8,8 @@ export interface FetchJsonOptions {
   headers?: Record<string, string>;
   maxRetries?: number;
   retryDelayMs?: number;
+  /** Hard per-request timeout. Default 15 s. */
+  timeoutMs?: number;
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -15,6 +17,33 @@ async function sleep(ms: number): Promise<void> {
     return;
   }
   await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Extra time given to got's own timeout before the hard cap fires (avoids racing it). */
+const HARD_TIMEOUT_MARGIN_MS = 200;
+
+/**
+ * Rejects when the promise has not settled after `ms` (safety net on top of got's own timeout,
+ * which can fail to fire on stalled sockets / DNS).
+ */
+export async function withHardTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Timeout after ${ms} ms: ${label}`)),
+      ms + HARD_TIMEOUT_MARGIN_MS,
+    );
+  });
+  promise.catch(() => undefined);
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
@@ -27,23 +56,29 @@ export async function fetchJsonWithRetry<T = unknown>(
   const method = options.method ?? 'GET';
   const maxRetries = options.maxRetries ?? 3;
   const retryDelayMs = options.retryDelayMs ?? 500;
+  const timeoutMs = options.timeoutMs ?? 15000;
 
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
     try {
-      const response = await gotScraping({
+      const response = await withHardTimeout(
+        gotScraping({
+          url,
+          method,
+          ...(options.json !== undefined ? { json: options.json } : {}),
+          headers: {
+            Accept: 'application/json',
+            ...options.headers,
+          },
+          http2: false,
+          retry: { limit: 0 },
+          timeout: { request: timeoutMs },
+          throwHttpErrors: false,
+        }),
+        timeoutMs,
         url,
-        method,
-        ...(options.json !== undefined ? { json: options.json } : {}),
-        headers: {
-          Accept: 'application/json',
-          ...options.headers,
-        },
-        http2: false,
-        retry: { limit: 0 },
-        throwHttpErrors: false,
-      });
+      );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return JSON.parse(response.body) as T;

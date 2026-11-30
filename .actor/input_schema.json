@@ -1,19 +1,21 @@
 {
   "title": "Global KYB Entity & VAT Input",
+  "description": "Bulk-validate EU VAT numbers on VIES, look up a company or an exact LEI in GLEIF (with direct and ultimate parent) and optionally search the French SIRENE registry. Leave vatNumbers empty for registry-only runs; set query to an empty string for VAT-only runs. Optionally screen company/vessel names, identifiers or the entities found by these lookups against official sanctions lists (OFAC SDN + Consolidated, EU FSF, UK FCDO). Set mode to monitor and schedule a Task to re-check a watchlist daily or weekly and get only the changes (VAT invalidated, LEI lapsed or due for renewal, new sanctions match).",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "query": {
       "title": "Company Name Search",
       "type": "string",
-      "description": "Legal company name to search in GLEIF LEI (and French SIRENE if enabled).",
+      "description": "Legal company name to search in GLEIF LEI (and French SIRENE if enabled). Ignored when an exact LEI is set.",
       "editor": "textfield",
-      "prefill": "Apple"
+      "prefill": "Apple",
+      "sectionCaption": "Company registry lookup (GLEIF / SIRENE)"
     },
     "lei": {
       "title": "Exact LEI Code",
       "type": "string",
-      "description": "Optional 20-character LEI code for exact lookup + direct/ultimate parent tree.",
+      "description": "Optional 20-character LEI code for exact lookup + direct/ultimate parent tree. When set, the name search is skipped.",
       "editor": "textfield"
     },
     "country": {
@@ -21,13 +23,6 @@
       "type": "string",
       "description": "Optional 2-letter ISO country code filter for GLEIF search (e.g. US, DE, FR).",
       "editor": "textfield"
-    },
-    "vatNumbers": {
-      "title": "EU VAT Numbers",
-      "type": "array",
-      "description": "EU VAT numbers with 2-letter country prefix to verify via VIES (e.g. [\"IE6388047V\"]).",
-      "editor": "stringList",
-      "prefill": ["IE6388047V"]
     },
     "includeFrenchRegistry": {
       "title": "Include French SIRENE Registry",
@@ -48,6 +43,93 @@
       "default": 20,
       "minimum": 1,
       "maximum": 100
+    },
+    "vatNumbers": {
+      "title": "EU VAT Numbers",
+      "type": "array",
+      "description": "EU VAT numbers with 2-letter country prefix to verify via VIES (e.g. [\"IE6388047V\"]). Checked one at a time; leave empty for registry-only runs.",
+      "editor": "stringList",
+      "prefill": ["IE6388047V"],
+      "sectionCaption": "EU VAT validation (VIES)"
+    },
+    "sanctionsNames": {
+      "title": "Names to Screen",
+      "type": "array",
+      "description": "Company, vessel or aircraft names to screen against the sanctions lists, one result per name (e.g. [\"Sovcomflot\"]). Natural persons are not screened. Leave empty to skip.",
+      "editor": "stringList",
+      "prefill": ["Sovcomflot"],
+      "default": [],
+      "sectionCaption": "Sanctions screening (OFAC, EU, UK)",
+      "sectionDescription": "Screens entities, vessels and aircraft against official lists downloaded from the source. A no-match result means 'no match found in <lists> as of <dates>', never 'clear'. Not legal advice nor a complete compliance screening."
+    },
+    "sanctionsIdentifiers": {
+      "title": "Identifiers to Screen",
+      "type": "array",
+      "description": "Identifiers to screen, matched exactly after removing spaces and punctuation: IMO numbers (\"IMO 9562233\"), LEI, company registration or tax numbers. One result per identifier.",
+      "editor": "stringList",
+      "default": []
+    },
+    "screenResolvedEntities": {
+      "title": "Screen Entities Found by the Lookups",
+      "type": "boolean",
+      "description": "Also screen every GLEIF entity (name + LEI), French company (name + SIREN) and valid VAT number with a disclosed name (name + VAT number) returned by this run.",
+      "default": false
+    },
+    "sanctionsLists": {
+      "title": "Sanctions Lists",
+      "type": "array",
+      "description": "Lists to screen against: ofac_sdn (US OFAC SDN), ofac_consolidated (US OFAC non-SDN), eu_fsf (EU Financial Sanctions), uk_fcdo (UK Sanctions List). Default: all four.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": ["ofac_sdn", "ofac_consolidated", "eu_fsf", "uk_fcdo"],
+        "enumTitles": [
+          "OFAC SDN List (US)",
+          "OFAC Consolidated non-SDN List (US)",
+          "EU Financial Sanctions (FSF)",
+          "UK Sanctions List (FCDO)"
+        ]
+      },
+      "default": ["ofac_sdn", "ofac_consolidated", "eu_fsf", "uk_fcdo"]
+    },
+    "sanctionsMinScore": {
+      "title": "Minimum Fuzzy Match Score",
+      "type": "number",
+      "description": "0.5-1. Fuzzy name matches below this score are dropped (exact names, same tokens in another order and identifiers always count). Lower finds more spelling variants and more false positives. Default 0.85.",
+      "default": 0.85,
+      "minimum": 0.5,
+      "maximum": 1
+    },
+    "mode": {
+      "title": "Mode",
+      "type": "string",
+      "description": "lookup = one-off check (default). monitor = re-check the watchlist below (EU VAT numbers, LEIs, sanctions names and identifiers) and write only what changed since the previous run of the same watchlist: the first run writes every entity as a baseline. Made for a scheduled Task (daily or weekly). In monitor mode the name search (query, country, French registry) is not used.",
+      "editor": "select",
+      "enum": ["lookup", "monitor"],
+      "enumTitles": ["Lookup (one-off check)", "Monitor (report only changes since the last run)"],
+      "default": "lookup",
+      "sectionCaption": "Monitoring (scheduled Tasks)",
+      "sectionDescription": "Monitor mode compares each run with the previous one of the same watchlist (stored in the key-value store global-kyb-monitor-state of your account) and writes monitor_change records: vat_invalidated, vat_revalidated, vat/LEI name or address changed, lei_lapsed, lei_status_changed, lei_renewal_due (30 days), lei_parent_changed, new_sanctions_match, sanctions_match_removed. A source that does not answer is never reported as a change. Use the vatNumbers, sanctionsNames and sanctionsIdentifiers fields above plus the LEI list below."
+    },
+    "leis": {
+      "title": "LEIs to Monitor",
+      "type": "array",
+      "description": "Monitor mode only: 20-character LEI codes to re-check on GLEIF (registration status, renewal date, legal name and address, parents). The single 'Exact LEI Code' field is added to this list. Ignored in lookup mode.",
+      "editor": "stringList",
+      "prefill": ["HWUPKR0MPOU8FGXBT394"],
+      "default": []
+    },
+    "watchlistId": {
+      "title": "Watchlist ID",
+      "type": "string",
+      "description": "Monitor mode only: name under which the state of this watchlist is stored (letters, digits and ! - _ . ' ( ), up to 200). Leave empty to derive it from the inputs: then editing the list starts a new baseline. Set it (e.g. 'suppliers-eu') to keep the history while you add or remove entries.",
+      "editor": "textfield"
+    },
+    "emitUnchanged": {
+      "title": "Also Write Unchanged Entities",
+      "type": "boolean",
+      "description": "Monitor mode only: also write the full record of every entity that did not change (monitorStatus: unchanged). Off by default, so the dataset contains only baselines, changes and errors.",
+      "default": false
     }
   }
 }

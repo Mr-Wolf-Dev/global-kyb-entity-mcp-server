@@ -1,7 +1,7 @@
 {
   "actorOutputSchemaVersion": 1,
   "title": "Global KYB Entity & VAT Output",
-  "description": "Normalized KYB records from GLEIF LEI, EU Commission VIES, and French SIRENE.",
+  "description": "Normalized KYB records from GLEIF LEI, EU Commission VIES and French SIRENE, plus optional sanctions screening (OFAC, EU FSF, UK FCDO).",
   "type": "object",
   "properties": {
     "overview": {
@@ -9,6 +9,24 @@
       "title": "KYB Overview",
       "description": "Table view of verified KYB entities and VAT numbers.",
       "template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+    },
+    "sanctions": {
+      "type": "string",
+      "title": "Sanctions Screening",
+      "description": "Table view of sanctions screening results (sanctions_screen records).",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=sanctions"
+    },
+    "changes": {
+      "type": "string",
+      "title": "Monitoring Changes",
+      "description": "Monitor mode: changes detected since the previous run (monitor_change records).",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=changes"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Monitoring Run Summary",
+      "description": "Monitor mode: counts of checked, changed, unchanged and unavailable entities (key-value store record SUMMARY).",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/SUMMARY"
     },
     "dataset": {
       "type": "string",
